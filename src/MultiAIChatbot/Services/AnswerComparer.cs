@@ -111,7 +111,9 @@ public static class AnswerComparer
 
     private static IEnumerable<Candidate> Candidates(string? markdown)
     {
-        var text = MarkdownRenderer.Clean(markdown);
+        // Invisible characters inside names (zero-width spaces, soft hyphens) are taken out,
+        // so "D\u200Br. Dan's" reads as "Dr. Dan's".
+        var text = Regex.Replace(MarkdownRenderer.Clean(markdown), @"\p{Cf}", "");
         var found = new List<(string Name, string Line)>();
         foreach (var raw in text.Split('\n'))
         {
@@ -167,11 +169,15 @@ public static class AnswerComparer
 
     private static string[] Tokens(string name)
     {
-        var s = name.ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        // Look-alike letters are folded first (NFKC), then accents are taken off (NFD).
+        var s = name.Replace("™", "").Replace("®", "").Normalize(NormalizationForm.FormKC).ToLowerInvariant().Normalize(NormalizationForm.FormD);
         var sb = new StringBuilder();
         foreach (var ch in s)
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
+            var cat = CharUnicodeInfo.GetUnicodeCategory(ch);
+            // Accents, and invisible characters sites put inside names (zero-width spaces, soft
+            // hyphens), are dropped without splitting the word: "Corti\u00ADBalm" is "cortibalm".
+            if (cat is UnicodeCategory.NonSpacingMark or UnicodeCategory.Format) continue;
             if (ch is '®' or '™' or '\'' or '’') continue;
             sb.Append(char.IsLetterOrDigit(ch) ? ch : ' ');
         }

@@ -244,7 +244,7 @@ public static class AnswerComparer
         t.Length > 3 && t.EndsWith('s') && !t.EndsWith("ss") && !t.Any(char.IsDigit) ? t[..^1] : t;
 
     private static bool IsModelToken(string t) =>
-        t.Any(char.IsDigit) && (t.Any(char.IsLetter) || t.Length >= 3);
+        t.Any(char.IsDigit) && (t.Any(char.IsLetter) || t.Length >= 2);   // "XM5", "4090", "iPhone 15"
 
     // Numbers that aren't model numbers: sizes, counts, strengths, SPF, percentages, prices, years.
     private static readonly Regex NotModel = new(
@@ -276,7 +276,10 @@ public static class AnswerComparer
     {
         if (a.Models.Length > 0 && b.Models.Length > 0)
         {
-            var same = a.Models.Any(m => b.Compact.Contains(m)) || b.Models.Any(m => a.Compact.Contains(m));
+            // Short codes ("15") must appear as a number of their own; longer ones may be spelled
+            // with spaces or dashes in the other name ("wh 1000 xm5").
+            bool In(string m, Candidate o) => o.Models.Contains(m) || (m.Length >= 4 && o.Compact.Contains(m));
+            var same = a.Models.Any(m => In(m, b)) || b.Models.Any(m => In(m, a));
             return same ? 1 : 0;
         }
         // A model number on one side only: a name that spells it out matches strongly.

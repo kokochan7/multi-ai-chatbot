@@ -185,6 +185,7 @@
     const parts = (blocks.length ? blocks : [root]).map(b => convert(b, false, 0));
     return parts.join('\n\n')
       .replace(/[\uE000-\uF8FF\u25A1\uFFFD]/g, '')          // icon-font glyphs (□)
+      .replace(/[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, '')   // invisible characters inside names
       .replace(/[ \t]+\n/g, '\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim();

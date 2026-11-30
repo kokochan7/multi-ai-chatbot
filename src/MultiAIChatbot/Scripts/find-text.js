@@ -70,34 +70,39 @@
     return ok;
   };
 
-  const needle = query.toLowerCase();
+  // Zero-width spaces, joiners, soft hyphens, direction marks and other format characters.
+  const INVISIBLE = /[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/;
+  const needle = Array.from(query.normalize('NFKC').toLowerCase()).filter(c => !INVISIBLE.test(c)).join('');
+  if (!needle) return JSON.stringify({ count: 0, index: -1 });
   const matches = [];   // { range, win }
   for (const s of scopes) {
     const doc = s.root.nodeType === 9 ? s.root : s.root.ownerDocument;
-    // Join each scope's text so a match can span bold/links ("ASUS <b>ROG</b> Swift").
-    const nodes = [], starts = [];
-    let text = '';
+    // Join each scope's text so a match can span bold/links ("ASUS <b>ROG</b> Swift"). Invisible
+    // characters some sites put inside names (zero-width spaces, soft hyphens) are left out, and
+    // look-alike letters are folded (NFKC), so "Dr." still finds "Dr\u200B." Each searchable
+    // character remembers which text node and offset it came from.
+    const nodes = [], mapNode = [], mapOff = [];
+    let hay = '';
     const walker = doc.createTreeWalker(s.root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (!n.nodeValue || !isVisible(n.parentElement)) continue;
-      nodes.push(n); starts.push(text.length);
-      text += n.nodeValue;
+      const ni = nodes.push(n) - 1;
+      const v = n.nodeValue;
+      for (let i = 0; i < v.length; i++) {
+        const ch = v[i];
+        if (INVISIBLE.test(ch)) continue;
+        let low = ch.normalize('NFKC').toLowerCase();
+        if (low.length !== 1) low = ch.toLowerCase().length === 1 ? ch.toLowerCase() : ch;   // keep one char per position
+        hay += low; mapNode.push(ni); mapOff.push(i);
+      }
     }
     if (!nodes.length) continue;
-    const hay = text.toLowerCase();
-    if (hay.length !== text.length) continue;   // rare letters whose lowercase changes length
-    const locate = pos => {   // text position -> [node, offset]
-      let lo = 0, hi = starts.length - 1;
-      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; }
-      return [nodes[lo], pos - starts[lo]];
-    };
     for (let at = hay.indexOf(needle); at >= 0 && matches.length < 2000; at = hay.indexOf(needle, at + needle.length)) {
       try {
         const range = doc.createRange();
-        const [sn, so] = locate(at);
-        const [en, eo] = locate(at + needle.length - 1);
-        range.setStart(sn, so);
-        range.setEnd(en, eo + 1);
+        const last = at + needle.length - 1;
+        range.setStart(nodes[mapNode[at]], mapOff[at]);
+        range.setEnd(nodes[mapNode[last]], mapOff[last] + 1);
         matches.push({ range, win: s.win });
       } catch (e) { }
     }

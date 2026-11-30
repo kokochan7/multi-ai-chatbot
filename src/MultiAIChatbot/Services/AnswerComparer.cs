@@ -41,7 +41,9 @@ public static class AnswerComparer
     private static readonly Regex Bold = new(@"\*\*(.+?)\*\*", RegexOptions.Compiled);
     private static readonly Regex LeadingBold = new(@"^\s*\*\*(.+?)\*\*", RegexOptions.Compiled);
     private static readonly Regex Link = new(@"\[([^\]]+)\]\([^)]+\)", RegexOptions.Compiled);
-    private static readonly Regex NameEnd = new(@"\s+[–—-]\s+|:\s|\s\(|\.\s", RegexOptions.Compiled);
+    // A name ends at a dash, colon, bracket or full stop, but not at the dot of "Dr." or "St.".
+    private static readonly Regex NameEnd = new(
+        @"\s+[–—-]\s+|:\s|\s\(|(?<!\b(?:Dr|Mr|Mrs|Ms|St|Mt|Jr|Sr|No|vs|Inc|Co|Ltd|Prof))\.\s", RegexOptions.Compiled);
     // "Best premium option: X" -> X (only when the part before the colon is a short label).
     private static readonly Regex LabelPrefix = new(@"^(?<label>[^:]{2,40}):\s+(?<rest>.+)$", RegexOptions.Compiled);
     // "My top recommendation is the X", "I'd recommend the X", "Go with X" -> X
@@ -143,6 +145,8 @@ public static class AnswerComparer
     /// <summary>The item's name: its leading bold text, or the words before a dash, colon or bracket.</summary>
     private static string NameOf(string item)
     {
+        // "1. Name" -> "Name" first, so the number's dot isn't read as the end of the name.
+        item = Regex.Replace(item, @"^\s*\d+[.)]\s*", "");
         var lead = LeadingBold.Match(item);
         var name = lead.Success ? lead.Groups[1].Value : NameEnd.Split(item.Replace("**", "").Replace("__", ""), 2)[0];
         name = Link.Replace(name, "$1").Replace("`", "").Replace("*", "");

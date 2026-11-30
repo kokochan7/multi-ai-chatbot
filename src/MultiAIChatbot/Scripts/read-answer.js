@@ -67,6 +67,20 @@
   // keep those (other buttons are the site's own controls).
   const componentAnswer = !!last && !!last.querySelector('[data-d-component]');
   const keepButton = el => componentAnswer && el.tagName === 'BUTTON' && !!el.querySelector('strong, b');
+  // ChatGPT shows product and place names inside the answer's text as clickable names (a button
+  // or role=button, often in a heading like "1. <name>" or in bold). Those are words of the
+  // answer, so keep them as plain text. Source chips and the site's own icon buttons stay out.
+  const TEXTUAL = 'p, li, td, th, h1, h2, h3, h4, h5, h6, strong, b';
+  const isCitation = el => !!el.closest("[data-testid*='citation'], [class*='citation'], source-footnote, sources-carousel");
+  const isEntity = el => {
+    if (!el.matches("button, [role='button']") || keepButton(el) || isCitation(el)) return false;
+    const holder = el.parentElement && el.parentElement.closest(TEXTUAL);
+    if (!holder) return false;
+    const t = (el.innerText || el.textContent || '').trim();
+    if (!/\p{L}/u.test(t) || t.length > 160) return false;
+    // In a heading or bold run it is always a name; elsewhere only when it isn't a boxed chip.
+    return !!el.closest('h1, h2, h3, h4, h5, h6, strong, b') || !isChip(el, true);
+  };
 
   const isHidden = el => {
     const s = getComputedStyle(el);
@@ -78,8 +92,9 @@
     return false;
   };
   // Rounded little boxes inside a sentence are source chips ("goat", "nike"), not text.
-  const isChip = el => {
-    if (!el.closest('p, li, td') || el.matches('code, strong, b, em, i')) return false;
+  const isChip = (el, anywhere) => {
+    if (!anywhere && (!el.closest('p, li, td') || el.closest('h1, h2, h3, h4, h5, h6'))) return false;
+    if (el.matches('code, strong, b, em, i')) return false;
     const s = getComputedStyle(el);
     return (s.display === 'inline-flex' || s.display === 'inline-block') &&
       (parseFloat(s.borderTopLeftRadius) > 3) && (s.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(s.borderTopWidth) > 0);
@@ -125,14 +140,21 @@
     if (node.nodeType === 3) return inPre ? node.textContent : node.textContent.replace(/\s+/g, ' ');
     if (node.nodeType !== 1) return '';
     const el = node;
-    if ((el.matches(SKIP) && !keepButton(el)) || isHidden(el) || isChip(el)) return '';
+    if (isHidden(el)) return '';
+    if (isEntity(el)) return (el.innerText || el.textContent || '').replace(/\s+/g, ' ');
+    if ((el.matches(SKIP) && !keepButton(el)) || isChip(el)) return '';
     const tag = el.tagName;
     if (tag === 'BUTTON') return '\n- ' + Array.from(el.childNodes).map(c => convert(c, false, depth).trim()).filter(t => t).join(' ').replace(/\s+/g, ' ') + '\n';   // a kept place/product
     switch (tag) {
       case 'BR': return '\n';
       case 'HR': return '\n\n---\n\n';
       case 'H1': case 'H2': case 'H3': case 'H4': case 'H5': case 'H6':
-        return '\n\n' + '#'.repeat(+tag[1]) + ' ' + inline(el).trim() + '\n\n';
+      {
+        let h = inline(el).replace(/\s+/g, ' ').trim();
+        // A heading that came out as just "1." lost its name somewhere; use what's on screen.
+        if (!/\p{L}/u.test(h)) h = (el.innerText || el.textContent || '').replace(/[\uE000-\uF8FF\u25A1\uFFFD]/g, '').replace(/\s+/g, ' ').trim();
+        return '\n\n' + '#'.repeat(+tag[1]) + ' ' + h.replace(/^(\d+[.)])(?=\S)/, '$1 ') + '\n\n';
+      }
       case 'STRONG': case 'B': { const t = inline(el); return t.trim() ? '**' + t.trim() + '**' + (/\s$/.test(t) ? ' ' : '') : t; }
       case 'EM': case 'I': { const t = inline(el); return t.trim() ? '*' + t.trim() + '*' + (/\s$/.test(t) ? ' ' : '') : t; }
       case 'CODE': return inPre ? el.textContent : '`' + el.textContent + '`';
